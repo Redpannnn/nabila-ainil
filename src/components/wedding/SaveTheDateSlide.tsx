@@ -16,7 +16,7 @@ export default function SaveTheDateSlide() {
   const { ref, rect } = useCoverRect(
     COUNTDOWN_BOX.videoW,
     COUNTDOWN_BOX.videoH,
-    "cover"
+    "contain"
   );
   const t = useCountdown(WEDDING.dateISO);
   const values = [String(t.d), pad(t.h), pad(t.m), pad(t.s)];
