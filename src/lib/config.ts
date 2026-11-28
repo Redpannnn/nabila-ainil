@@ -11,7 +11,7 @@ export const ASSET = {
   /** Video pembuka (slide 2) — QS. Ar-Rum: 21 */
   opening: `${CDN}/SLIDE-2.mp4`,
   /** Video mempelai (slide 3) — video panjang 1080x3350, discroll */
-  couple: `${CDN}/SLIDE3NEW.mp4`,
+  couple: `${CDN}/SLIDE3BARU.mp4`,
   /** Video save the date (slide 4) — sudah ada kotak Hari/Jam/Menit/Detik */
   saveTheDate: `${CDN}/SLIDE4.mp4`,
   /** Our love story (slide 5) */
