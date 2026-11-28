@@ -1,0 +1,824 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import {
+  CalendarHeart,
+  CheckCircle2,
+  HeartHandshake,
+  HelpCircle,
+  Info,
+  Link2,
+  ListPlus,
+  Loader2,
+  Pencil,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+  XCircle,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { WEDDING } from "@/lib/config";
+
+type Guest = { id: string; code: string; name: string; createdAt: string };
+type Rsvp = {
+  id: string;
+  name: string;
+  attendance: string;
+  count: number;
+  message: string | null;
+  createdAt: string;
+};
+
+const GREEN = {
+  bg: "bg-[#2f4a38]",
+  hover: "hover:bg-[#26402f]",
+  text: "text-[#2f4a38]",
+};
+
+function StatCard({
+  label,
+  value,
+  sub,
+  icon: Icon,
+  tone,
+}: {
+  label: string;
+  value: number;
+  sub?: string;
+  icon: React.ComponentType<{ className?: string }>;
+  tone: "green" | "red" | "amber" | "plain";
+}) {
+  const tones: Record<string, string> = {
+    green: "bg-[#2f4a38] text-white",
+    red: "bg-red-50 text-red-700 border border-red-200",
+    amber: "bg-amber-50 text-amber-800 border border-amber-200",
+    plain: "bg-white/85 text-[#2f4a38] border border-[#2f4a38]/15",
+  };
+  const iconTones: Record<string, string> = {
+    green: "text-white/80",
+    red: "text-red-400",
+    amber: "text-amber-400",
+    plain: "text-[#2f4a38]/60",
+  };
+  return (
+    <div
+      className={`rounded-2xl p-4 shadow-sm transition hover:shadow-md ${tones[tone]}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <p
+          className={`text-xs font-medium ${
+            tone === "green" ? "text-white/80" : "opacity-70"
+          }`}
+        >
+          {label}
+        </p>
+        <Icon className={`h-4.5 w-4.5 shrink-0 ${iconTones[tone]}`} />
+      </div>
+      <p className="mt-1.5 text-2xl font-semibold tabular-nums md:text-3xl">
+        {value}
+      </p>
+      {sub && (
+        <p
+          className={`mt-0.5 text-xs ${
+            tone === "green" ? "text-white/70" : "opacity-60"
+          }`}
+        >
+          {sub}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function attendanceBadge(attendance: string) {
+  if (attendance === "hadir") {
+    return (
+      <Badge className="rounded-full bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
+        Hadir
+      </Badge>
+    );
+  }
+  if (attendance === "tidak") {
+    return (
+      <Badge className="rounded-full bg-red-100 text-red-700 hover:bg-red-100">
+        Tidak Hadir
+      </Badge>
+    );
+  }
+  return (
+    <Badge className="rounded-full bg-amber-100 text-amber-800 hover:bg-amber-100">
+      Masih Ragu
+    </Badge>
+  );
+}
+
+function formatTime(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export default function GuestManager() {
+  const [guests, setGuests] = useState<Guest[]>([]);
+  const [rsvps, setRsvps] = useState<Rsvp[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<Guest | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Guest | null>(null);
+
+  const [formName, setFormName] = useState("");
+  const [formCode, setFormCode] = useState("");
+  const [bulkText, setBulkText] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [g, r] = await Promise.all([
+        fetch("/api/guests").then((res) => res.json()),
+        fetch("/api/rsvp").then((res) => res.json()),
+      ]);
+      if (g?.ok) setGuests(g.rows as Guest[]);
+      else toast.error(g?.error ?? "Gagal memuat daftar tamu");
+      if (r?.ok) setRsvps(r.rows as Rsvp[]);
+      else toast.error(r?.error ?? "Gagal memuat RSVP");
+    } catch {
+      toast.error("Gagal memuat data. Periksa koneksi.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return guests;
+    return guests.filter(
+      (g) => g.name.toLowerCase().includes(q) || g.code.toLowerCase().includes(q)
+    );
+  }, [guests, search]);
+
+  const stats = useMemo(() => {
+    const hadir = rsvps.filter((r) => r.attendance === "hadir");
+    const orangHadir = hadir.reduce((sum, r) => sum + r.count, 0);
+    return {
+      hadir: hadir.length,
+      orangHadir,
+      tidak: rsvps.filter((r) => r.attendance === "tidak").length,
+      ragu: rsvps.filter((r) => r.attendance === "ragu").length,
+    };
+  }, [rsvps]);
+
+  const submitAdd = async () => {
+    if (!formName.trim()) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/guests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: formName.trim(), code: formCode.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data?.error ?? "Gagal menyimpan");
+      toast.success(`Tamu "${data.guest.name}" ditambahkan`, {
+        description: `Kode undangan: ${data.guest.code}`,
+      });
+      setAddOpen(false);
+      setFormName("");
+      setFormCode("");
+      await load();
+    } catch (err) {
+      toast.error("Gagal menambah tamu", {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitBulk = async () => {
+    const lines = bulkText
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      toast.error("Daftar nama masih kosong");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/guests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guests: lines.map((l) => ({ name: l.replace(/\s*;\s*.*$/, "") || l })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data?.error ?? "Gagal impor");
+      toast.success(`${data.added} tamu berhasil diimpor`, {
+        description: data.errors?.length
+          ? `Dilewati: ${data.errors.join(", ")}`
+          : "Semua link undangan siap dibagikan.",
+      });
+      setBulkOpen(false);
+      setBulkText("");
+      await load();
+    } catch (err) {
+      toast.error("Gagal impor tamu", {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitEdit = async () => {
+    if (!editTarget || !formName.trim()) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/guests?id=${encodeURIComponent(editTarget.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: formName.trim(), code: formCode.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data?.error ?? "Gagal menyimpan");
+      toast.success("Perubahan disimpan");
+      setEditTarget(null);
+      await load();
+    } catch (err) {
+      toast.error("Gagal mengedit tamu", {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitDelete = async () => {
+    if (!deleteTarget) return;
+    setSaving(true);
+    try {
+      const res = await fetch(
+        `/api/guests?id=${encodeURIComponent(deleteTarget.id)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data?.error ?? "Gagal menghapus");
+      toast.success(`Tamu "${deleteTarget.name}" dihapus`);
+      setDeleteTarget(null);
+      await load();
+    } catch (err) {
+      toast.error("Gagal menghapus tamu", {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const copyLink = async (guest: Guest) => {
+    const url = `${window.location.origin}/?to=${guest.code}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Link undangan disalin", {
+        description: `${guest.name} — ${url}`,
+      });
+    } catch {
+      toast.error("Gagal menyalin link", { description: url });
+    }
+  };
+
+  return (
+    <div className="flex min-h-svh flex-col bg-gradient-to-b from-[#eef2e8] via-[#f4f6ee] to-[#e6ecdf]">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 md:px-6 md:py-10">
+        {/* Header */}
+        <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#33523f] via-[#2f4a38] to-[#22392c] p-6 text-white shadow-xl md:p-8">
+          <HeartHandshake
+            aria-hidden
+            className="pointer-events-none absolute -right-6 -top-6 h-36 w-36 text-white/10"
+          />
+          <div className="relative flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.28em] text-white/70">
+                <CalendarHeart className="h-4 w-4" aria-hidden />
+                Guest Manager
+              </p>
+              <h1 className="mt-2 font-script text-4xl md:text-5xl">
+                {WEDDING.couple}
+              </h1>
+              <p className="mt-1.5 text-sm text-white/80">
+                {WEDDING.dateLabel} &bull; {WEDDING.address}
+              </p>
+            </div>
+            <a
+              href="/"
+              className="inline-flex w-fit items-center gap-2 rounded-full border border-white/30 bg-white/10 px-5 py-2.5 text-sm font-medium backdrop-blur transition hover:bg-white/20"
+            >
+              Lihat Undangan
+            </a>
+          </div>
+        </header>
+
+        {/* Statistik */}
+        <section
+          aria-label="Statistik RSVP"
+          className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4"
+        >
+          <StatCard
+            label="Total Tamu"
+            value={guests.length}
+            icon={Users}
+            tone="green"
+          />
+          <StatCard
+            label="Konfirmasi Hadir"
+            value={stats.hadir}
+            sub={`${stats.orangHadir} orang`}
+            icon={CheckCircle2}
+            tone="plain"
+          />
+          <StatCard
+            label="Tidak Hadir"
+            value={stats.tidak}
+            icon={XCircle}
+            tone="red"
+          />
+          <StatCard
+            label="Masih Ragu"
+            value={stats.ragu}
+            icon={HelpCircle}
+            tone="amber"
+          />
+        </section>
+
+        {/* Tabs */}
+        <Tabs defaultValue="tamu" className="mt-6">
+          <TabsList className="grid h-11 w-full grid-cols-2 rounded-full bg-[#dfe8d9] p-1">
+            <TabsTrigger
+              value="tamu"
+              className="rounded-full text-sm data-[state=active]:bg-[#2f4a38] data-[state=active]:text-white"
+            >
+              Daftar Tamu
+            </TabsTrigger>
+            <TabsTrigger
+              value="rsvp"
+              className="rounded-full text-sm data-[state=active]:bg-[#2f4a38] data-[state=active]:text-white"
+            >
+              RSVP &amp; Doa
+            </TabsTrigger>
+          </TabsList>
+
+          {/* ── Tab Daftar Tamu ── */}
+          <TabsContent value="tamu" className="mt-4">
+            <Card className="rounded-2xl border-[#2f4a38]/15 bg-white/85 shadow-sm backdrop-blur">
+              <div className="flex flex-col gap-3 border-b border-[#2f4a38]/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative sm:w-72">
+                  <Search
+                    className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6b7f70]"
+                    aria-hidden
+                  />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Cari nama atau kode..."
+                    aria-label="Cari tamu"
+                    className="rounded-full border-[#2f4a38]/25 bg-white pl-9 focus-visible:ring-[#2f4a38]/40"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => setBulkOpen(true)}
+                    className={`gap-2 rounded-full border-[#2f4a38]/35 ${GREEN.text} hover:bg-[#2f4a38]/10`}
+                  >
+                    <ListPlus className="h-4 w-4" aria-hidden />
+                    Import
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setFormName("");
+                      setFormCode("");
+                      setAddOpen(true);
+                    }}
+                    className={`gap-2 rounded-full ${GREEN.bg} ${GREEN.hover}`}
+                  >
+                    <UserPlus className="h-4 w-4" aria-hidden />
+                    Tambah Tamu
+                  </Button>
+                </div>
+              </div>
+
+              <CardContent className="p-0">
+                <div className="scrollbar-thin max-h-[480px] overflow-auto">
+                  <Table>
+                    <TableHeader className="sticky top-0 z-10 bg-white/95 backdrop-blur">
+                      <TableRow className="border-[#2f4a38]/10 hover:bg-transparent">
+                        <TableHead className="w-12 text-[#4a6252]">No</TableHead>
+                        <TableHead className="text-[#4a6252]">Nama Tamu</TableHead>
+                        <TableHead className="text-[#4a6252]">Kode</TableHead>
+                        <TableHead className="text-center text-[#4a6252]">
+                          Link Undangan
+                        </TableHead>
+                        <TableHead className="text-right text-[#4a6252]">
+                          Aksi
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {loading ? (
+                        Array.from({ length: 5 }).map((_, i) => (
+                          <TableRow key={i} className="border-[#2f4a38]/10">
+                            <TableCell colSpan={5}>
+                              <Skeleton className="h-8 w-full bg-[#2f4a38]/10" />
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : filtered.length === 0 ? (
+                        <TableRow className="border-[#2f4a38]/10">
+                          <TableCell
+                            colSpan={5}
+                            className="py-10 text-center text-sm text-[#6b7f70]"
+                          >
+                            {guests.length === 0
+                              ? "Belum ada tamu. Klik “Tambah Tamu” atau “Import” untuk mulai."
+                              : "Tidak ada tamu yang cocok dengan pencarian."}
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        filtered.map((guest, i) => (
+                          <TableRow
+                            key={guest.id}
+                            className="border-[#2f4a38]/10 hover:bg-[#2f4a38]/5"
+                          >
+                            <TableCell className="tabular-nums text-[#6b7f70]">
+                              {i + 1}
+                            </TableCell>
+                            <TableCell className="font-medium text-[#2f3e33]">
+                              {guest.name}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant="outline"
+                                className="rounded-full border-[#2f4a38]/30 bg-[#eef2e8] font-mono text-xs font-normal text-[#2f4a38]"
+                              >
+                                {guest.code}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-center">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => copyLink(guest)}
+                                aria-label={`Salin link undangan untuk ${guest.name}`}
+                                className="h-8 gap-1.5 rounded-full text-[#2f4a38] hover:bg-[#2f4a38]/10"
+                              >
+                                <Link2 className="h-3.5 w-3.5" aria-hidden />
+                                Salin
+                              </Button>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex justify-end gap-1">
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setEditTarget(guest);
+                                    setFormName(guest.name);
+                                    setFormCode(guest.code);
+                                  }}
+                                  aria-label={`Edit ${guest.name}`}
+                                  className="h-8 w-8 rounded-full text-[#4a6252] hover:bg-[#2f4a38]/10"
+                                >
+                                  <Pencil className="h-4 w-4" aria-hidden />
+                                </Button>
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  onClick={() => setDeleteTarget(guest)}
+                                  aria-label={`Hapus ${guest.name}`}
+                                  className="h-8 w-8 rounded-full text-red-500 hover:bg-red-50"
+                                >
+                                  <Trash2 className="h-4 w-4" aria-hidden />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+            <p className="mt-3 flex items-center gap-1.5 text-xs text-[#6b7f70]">
+              <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              Format link undangan:{" "}
+              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[#2f4a38]">
+                .../?to=kode-tamu
+              </code>{" "}
+              — nama tamu otomatis tampil di cover.
+            </p>
+          </TabsContent>
+
+          {/* ── Tab RSVP & Doa ── */}
+          <TabsContent value="rsvp" className="mt-4">
+            <Card className="rounded-2xl border-[#2f4a38]/15 bg-white/85 shadow-sm backdrop-blur">
+              <CardContent className="p-0">
+                <div className="scrollbar-thin max-h-[520px] overflow-auto">
+                  <Table>
+                    <TableHeader className="sticky top-0 z-10 bg-white/95 backdrop-blur">
+                      <TableRow className="border-[#2f4a38]/10 hover:bg-transparent">
+                        <TableHead className="text-[#4a6252]">Nama</TableHead>
+                        <TableHead className="text-[#4a6252]">Kehadiran</TableHead>
+                        <TableHead className="text-center text-[#4a6252]">
+                          Jumlah
+                        </TableHead>
+                        <TableHead className="text-[#4a6252]">Pesan &amp; Doa</TableHead>
+                        <TableHead className="text-[#4a6252]">Waktu</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {loading ? (
+                        Array.from({ length: 3 }).map((_, i) => (
+                          <TableRow key={i} className="border-[#2f4a38]/10">
+                            <TableCell colSpan={5}>
+                              <Skeleton className="h-8 w-full bg-[#2f4a38]/10" />
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : rsvps.length === 0 ? (
+                        <TableRow className="border-[#2f4a38]/10">
+                          <TableCell
+                            colSpan={5}
+                            className="py-10 text-center text-sm text-[#6b7f70]"
+                          >
+                            Belum ada konfirmasi masuk.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        rsvps.map((r) => (
+                          <TableRow
+                            key={r.id}
+                            className="border-[#2f4a38]/10 hover:bg-[#2f4a38]/5"
+                          >
+                            <TableCell className="font-medium text-[#2f3e33]">
+                              {r.name}
+                            </TableCell>
+                            <TableCell>{attendanceBadge(r.attendance)}</TableCell>
+                            <TableCell className="text-center tabular-nums text-[#33493b]">
+                              {r.count}
+                            </TableCell>
+                            <TableCell className="max-w-[260px] text-sm text-[#4a6252]">
+                              {r.message ? (
+                                <span className="line-clamp-2">{r.message}</span>
+                              ) : (
+                                <span className="opacity-40">&mdash;</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap text-xs text-[#6b7f70]">
+                              {formatTime(r.createdAt)}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+      </main>
+
+      {/* Footer sticky ke bawah */}
+      <footer className="mt-auto border-t border-[#2f4a38]/10 bg-white/60 py-4 text-center text-xs text-[#6b7f70] backdrop-blur">
+        Guest Manager &mdash; Undangan {WEDDING.couple} &bull; {WEDDING.dateLabel}
+      </footer>
+
+      {/* Dialog Tambah Tamu */}
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent className="max-w-sm rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className={`${GREEN.text}`}>Tambah Tamu</DialogTitle>
+            <DialogDescription>
+              Setiap tamu otomatis mendapat link undangan unik.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="guest-name" className="text-[#33493b]">
+                Nama Tamu <span className="text-red-500">*</span>
+              </Label>
+              <Input
+                id="guest-name"
+                value={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                placeholder="cth: Budi Santoso"
+                className="rounded-xl border-[#2f4a38]/25 focus-visible:ring-[#2f4a38]/40"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="guest-code" className="text-[#33493b]">
+                Kode (opsional)
+              </Label>
+              <Input
+                id="guest-code"
+                value={formCode}
+                onChange={(e) => setFormCode(e.target.value)}
+                placeholder="kosongkan = otomatis dari nama"
+                className="rounded-xl border-[#2f4a38]/25 focus-visible:ring-[#2f4a38]/40"
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setAddOpen(false)}
+              className="rounded-full"
+            >
+              Batal
+            </Button>
+            <Button
+              disabled={saving || !formName.trim()}
+              onClick={submitAdd}
+              className={`gap-2 rounded-full ${GREEN.bg} ${GREEN.hover}`}
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              Simpan
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Import Massal */}
+      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
+        <DialogContent className="max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className={`${GREEN.text}`}>Import Tamu</DialogTitle>
+            <DialogDescription>
+              Tulis satu nama per baris. Kode undangan dibuat otomatis.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            value={bulkText}
+            onChange={(e) => setBulkText(e.target.value)}
+            rows={8}
+            placeholder={"Budi Santoso\nSiti Aminah\nKeluarga Besar Pak Joko"}
+            className="scrollbar-thin resize-none rounded-xl border-[#2f4a38]/25 font-mono text-sm focus-visible:ring-[#2f4a38]/40"
+          />
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setBulkOpen(false)}
+              className="rounded-full"
+            >
+              Batal
+            </Button>
+            <Button
+              disabled={saving || !bulkText.trim()}
+              onClick={submitBulk}
+              className={`gap-2 rounded-full ${GREEN.bg} ${GREEN.hover}`}
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              Import
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Edit Tamu */}
+      <Dialog
+        open={!!editTarget}
+        onOpenChange={(open) => !open && setEditTarget(null)}
+      >
+        <DialogContent className="max-w-sm rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className={`${GREEN.text}`}>Edit Tamu</DialogTitle>
+            <DialogDescription>
+              Ubah nama dan/atau kode link undangan tamu.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-name" className="text-[#33493b]">
+                Nama Tamu
+              </Label>
+              <Input
+                id="edit-name"
+                value={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                className="rounded-xl border-[#2f4a38]/25 focus-visible:ring-[#2f4a38]/40"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-code" className="text-[#33493b]">
+                Kode
+              </Label>
+              <Input
+                id="edit-code"
+                value={formCode}
+                onChange={(e) => setFormCode(e.target.value)}
+                className="rounded-xl border-[#2f4a38]/25 font-mono focus-visible:ring-[#2f4a38]/40"
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setEditTarget(null)}
+              className="rounded-full"
+            >
+              Batal
+            </Button>
+            <Button
+              disabled={saving || !formName.trim()}
+              onClick={submitEdit}
+              className={`gap-2 rounded-full ${GREEN.bg} ${GREEN.hover}`}
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              Simpan
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* AlertDialog Hapus */}
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      >
+        <AlertDialogContent className="max-w-sm rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-[#2f3e33]">
+              Hapus tamu?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              &ldquo;{deleteTarget?.name}&rdquo; akan dihapus permanen. Link
+              undangan yang sudah dibagikan tidak akan berfungsi lagi.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2">
+            <AlertDialogCancel className="rounded-full">Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={submitDelete}
+              disabled={saving}
+              className="rounded-full bg-red-600 hover:bg-red-700"
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
