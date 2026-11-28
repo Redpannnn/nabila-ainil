@@ -5,11 +5,10 @@ import { toast } from "sonner";
 import {
   CalendarHeart,
   CheckCircle2,
+  Copy,
   HeartHandshake,
   HelpCircle,
   Info,
-  Link2,
-  ListPlus,
   Loader2,
   Pencil,
   Search,
@@ -159,6 +158,46 @@ function formatTime(iso: string) {
   });
 }
 
+/** Parse textarea multi-baris → daftar tamu. Format tiap baris: `Nama` atau `Nama; kode`. */
+function parseGuestLines(text: string): { name: string; code?: string }[] {
+  const out: { name: string; code?: string }[] = [];
+  for (const line of text.split("\n")) {
+    const raw = line.trim();
+    if (!raw) continue;
+    const idx = raw.indexOf(";");
+    if (idx === -1) {
+      out.push({ name: raw });
+      continue;
+    }
+    const name = raw.slice(0, idx).trim();
+    const code = raw.slice(idx + 1).trim();
+    if (name) out.push({ name, code: code || undefined });
+  }
+  return out;
+}
+
+/**
+ * Susun pesan undangan siap kirim (WhatsApp) untuk satu tamu.
+ * Edit teks template langsung di sini bila perlu.
+ */
+function buildInviteMessage(name: string, url: string) {
+  const couple = `${WEDDING.brideFull} & ${WEDDING.groomFull}`;
+  return [
+    "Assalamualikum Wr. Wb",
+    "",
+    `Dengan memohon Rahmat Dan Ridho Allah SWT, Dan tanpa mengurangi rasa hormat kami. melalui media sosial ini, kami *${couple}* mengundang Bapak/Ibu/Sdr/i ${name} untuk berkenan hadir di acara pernikahan kami.`,
+    "",
+    "Detail Acara:",
+    `Link undangan: ${url}`,
+    "",
+    "Merupakan suatu kehormatan dan kebahagiaan jika Anda bersedia hadir dan turut memberikan doa restu untuk kami",
+    "",
+    `Terimakasih kami sampaikan Bapak/Ibu/Sdr/i ${name}.`,
+    "",
+    "Wassalamualaikum Wr.Wb",
+  ].join("\n");
+}
+
 export default function GuestManager() {
   const [guests, setGuests] = useState<Guest[]>([]);
   const [rsvps, setRsvps] = useState<Rsvp[]>([]);
@@ -167,13 +206,13 @@ export default function GuestManager() {
   const [saving, setSaving] = useState(false);
 
   const [addOpen, setAddOpen] = useState(false);
-  const [bulkOpen, setBulkOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Guest | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Guest | null>(null);
 
+  // Dialog Tambah: textarea multi-baris — satu tamu per baris, opsional `Nama; kode`
+  const [addText, setAddText] = useState("");
   const [formName, setFormName] = useState("");
   const [formCode, setFormCode] = useState("");
-  const [bulkText, setBulkText] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -197,6 +236,9 @@ export default function GuestManager() {
     load();
   }, [load]);
 
+  // Hasil parsing textarea "Tambah Tamu" (dipakai untuk preview jumlah)
+  const addGuests = useMemo(() => parseGuestLines(addText), [addText]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return guests;
@@ -217,62 +259,26 @@ export default function GuestManager() {
   }, [rsvps]);
 
   const submitAdd = async () => {
-    if (!formName.trim()) return;
+    if (addGuests.length === 0) return;
     setSaving(true);
     try {
       const res = await fetch("/api/guests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: formName.trim(), code: formCode.trim() }),
+        body: JSON.stringify({ guests: addGuests }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data?.error ?? "Gagal menyimpan");
-      toast.success(`Tamu "${data.guest.name}" ditambahkan`, {
-        description: `Kode undangan: ${data.guest.code}`,
-      });
-      setAddOpen(false);
-      setFormName("");
-      setFormCode("");
-      await load();
-    } catch (err) {
-      toast.error("Gagal menambah tamu", {
-        description: err instanceof Error ? err.message : undefined,
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const submitBulk = async () => {
-    const lines = bulkText
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (lines.length === 0) {
-      toast.error("Daftar nama masih kosong");
-      return;
-    }
-    setSaving(true);
-    try {
-      const res = await fetch("/api/guests", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          guests: lines.map((l) => ({ name: l.replace(/\s*;\s*.*$/, "") || l })),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data?.error ?? "Gagal impor");
-      toast.success(`${data.added} tamu berhasil diimpor`, {
+      toast.success(`${data.added} tamu berhasil ditambahkan`, {
         description: data.errors?.length
           ? `Dilewati: ${data.errors.join(", ")}`
           : "Semua link undangan siap dibagikan.",
       });
-      setBulkOpen(false);
-      setBulkText("");
+      setAddOpen(false);
+      setAddText("");
       await load();
     } catch (err) {
-      toast.error("Gagal impor tamu", {
+      toast.error("Gagal menambah tamu", {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -325,15 +331,16 @@ export default function GuestManager() {
     }
   };
 
-  const copyLink = async (guest: Guest) => {
+  // Tombol "Salin" — salin pesan undangan lengkap (template + link tamu)
+  const copyInvite = async (guest: Guest) => {
     const url = `${window.location.origin}/?to=${guest.code}`;
     try {
-      await navigator.clipboard.writeText(url);
-      toast.success("Link undangan disalin", {
-        description: `${guest.name} — ${url}`,
+      await navigator.clipboard.writeText(buildInviteMessage(guest.name, url));
+      toast.success("Pesan undangan disalin", {
+        description: `${guest.name} — siap ditempel di WhatsApp.`,
       });
     } catch {
-      toast.error("Gagal menyalin link", { description: url });
+      toast.error("Gagal menyalin pesan", { description: url });
     }
   };
 
@@ -436,17 +443,8 @@ export default function GuestManager() {
                 </div>
                 <div className="flex gap-2">
                   <Button
-                    variant="outline"
-                    onClick={() => setBulkOpen(true)}
-                    className={`gap-2 rounded-full border-[#2f4a38]/35 ${GREEN.text} hover:bg-[#2f4a38]/10`}
-                  >
-                    <ListPlus className="h-4 w-4" aria-hidden />
-                    Import
-                  </Button>
-                  <Button
                     onClick={() => {
-                      setFormName("");
-                      setFormCode("");
+                      setAddText("");
                       setAddOpen(true);
                     }}
                     className={`gap-2 rounded-full ${GREEN.bg} ${GREEN.hover}`}
@@ -466,7 +464,7 @@ export default function GuestManager() {
                         <TableHead className="text-[#4a6252]">Nama Tamu</TableHead>
                         <TableHead className="text-[#4a6252]">Kode</TableHead>
                         <TableHead className="text-center text-[#4a6252]">
-                          Link Undangan
+                          Pesan Undangan
                         </TableHead>
                         <TableHead className="text-right text-[#4a6252]">
                           Aksi
@@ -489,7 +487,7 @@ export default function GuestManager() {
                             className="py-10 text-center text-sm text-[#6b7f70]"
                           >
                             {guests.length === 0
-                              ? "Belum ada tamu. Klik “Tambah Tamu” atau “Import” untuk mulai."
+                              ? "Belum ada tamu. Klik “Tambah Tamu” untuk mulai."
                               : "Tidak ada tamu yang cocok dengan pencarian."}
                           </TableCell>
                         </TableRow>
@@ -517,11 +515,11 @@ export default function GuestManager() {
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                onClick={() => copyLink(guest)}
-                                aria-label={`Salin link undangan untuk ${guest.name}`}
+                                onClick={() => copyInvite(guest)}
+                                aria-label={`Salin pesan undangan untuk ${guest.name}`}
                                 className="h-8 gap-1.5 rounded-full text-[#2f4a38] hover:bg-[#2f4a38]/10"
                               >
-                                <Link2 className="h-3.5 w-3.5" aria-hidden />
+                                <Copy className="h-3.5 w-3.5" aria-hidden />
                                 Salin
                               </Button>
                             </TableCell>
@@ -644,40 +642,36 @@ export default function GuestManager() {
         Guest Manager &mdash; Undangan {WEDDING.couple} &bull; {WEDDING.dateLabel}
       </footer>
 
-      {/* Dialog Tambah Tamu */}
+      {/* Dialog Tambah Tamu — bisa banyak tamu sekaligus */}
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent className="max-w-sm rounded-2xl">
+        <DialogContent className="max-w-md rounded-2xl">
           <DialogHeader>
             <DialogTitle className={`${GREEN.text}`}>Tambah Tamu</DialogTitle>
             <DialogDescription>
-              Setiap tamu otomatis mendapat link undangan unik.
+              Satu nama per baris — bisa tambah banyak tamu sekaligus. Untuk kode
+              custom tulis <code className="font-mono">Nama; kode</code>, kalau
+              tidak kode dibuat otomatis dari nama.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="guest-name" className="text-[#33493b]">
-                Nama Tamu <span className="text-red-500">*</span>
-              </Label>
-              <Input
-                id="guest-name"
-                value={formName}
-                onChange={(e) => setFormName(e.target.value)}
-                placeholder="cth: Budi Santoso"
-                className="rounded-xl border-[#2f4a38]/25 focus-visible:ring-[#2f4a38]/40"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="guest-code" className="text-[#33493b]">
-                Kode (opsional)
-              </Label>
-              <Input
-                id="guest-code"
-                value={formCode}
-                onChange={(e) => setFormCode(e.target.value)}
-                placeholder="kosongkan = otomatis dari nama"
-                className="rounded-xl border-[#2f4a38]/25 focus-visible:ring-[#2f4a38]/40"
-              />
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="guest-names" className="text-[#33493b]">
+              Daftar Nama Tamu <span className="text-red-500">*</span>
+            </Label>
+            <Textarea
+              id="guest-names"
+              value={addText}
+              onChange={(e) => setAddText(e.target.value)}
+              rows={7}
+              placeholder={
+                "Budi Santoso\nSiti Aminah\nKeluarga Besar Pak Joko; keluarga-joko"
+              }
+              className="scrollbar-thin resize-none rounded-xl border-[#2f4a38]/25 focus-visible:ring-[#2f4a38]/40"
+            />
+            {addGuests.length > 0 && (
+              <p className="text-xs text-[#5b7263]">
+                {addGuests.length} tamu siap ditambahkan.
+              </p>
+            )}
           </div>
           <DialogFooter className="gap-2">
             <Button
@@ -688,48 +682,16 @@ export default function GuestManager() {
               Batal
             </Button>
             <Button
-              disabled={saving || !formName.trim()}
+              disabled={saving || addGuests.length === 0}
               onClick={submitAdd}
               className={`gap-2 rounded-full ${GREEN.bg} ${GREEN.hover}`}
             >
               {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-              Simpan
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog Import Massal */}
-      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
-        <DialogContent className="max-w-md rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className={`${GREEN.text}`}>Import Tamu</DialogTitle>
-            <DialogDescription>
-              Tulis satu nama per baris. Kode undangan dibuat otomatis.
-            </DialogDescription>
-          </DialogHeader>
-          <Textarea
-            value={bulkText}
-            onChange={(e) => setBulkText(e.target.value)}
-            rows={8}
-            placeholder={"Budi Santoso\nSiti Aminah\nKeluarga Besar Pak Joko"}
-            className="scrollbar-thin resize-none rounded-xl border-[#2f4a38]/25 font-mono text-sm focus-visible:ring-[#2f4a38]/40"
-          />
-          <DialogFooter className="gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setBulkOpen(false)}
-              className="rounded-full"
-            >
-              Batal
-            </Button>
-            <Button
-              disabled={saving || !bulkText.trim()}
-              onClick={submitBulk}
-              className={`gap-2 rounded-full ${GREEN.bg} ${GREEN.hover}`}
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-              Import
+              {saving
+                ? "Menyimpan..."
+                : addGuests.length > 1
+                  ? `Tambah ${addGuests.length} Tamu`
+                  : "Simpan"}
             </Button>
           </DialogFooter>
         </DialogContent>
