@@ -25,7 +25,7 @@ export const ASSET = {
     "https://undanganlink.id/assets/our-wedding/preset-3/images/bg-mempelai.png",
   /** Lagu latar (auto play saat slide 2 dibuka) */
   music:
-    "https://the.invisimple.id/wp-content/uploads/2024/10/Gamelan-Jawa-Beat.mp3",
+    "public/music/pernikahan-kita.mp3",
 };
 
 export const GALLERY_PHOTOS = Array.from(
