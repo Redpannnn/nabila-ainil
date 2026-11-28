@@ -8,9 +8,9 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
  * Slide 4 — Save The Date.
- * Video SLIDE-5.mp4 sudah punya kotak putih "Hari | Jam | Menit | Detik".
- * Angka countdown di-overlay presisi di dalam kotak pakai perhitungan
- * koordinat video (diukur dari frame asli 1080x1920).
+ * Section full width ngikutin rasio asli video (1080/1920):
+ * video tampil penuh tepi ke tepi tanpa space kiri-kanan,
+ * seluruh frame terlihat utuh, di-scroll natural seperti slide 3.
  */
 export default function SaveTheDateSlide() {
   const { ref, rect } = useCoverRect(
@@ -24,7 +24,8 @@ export default function SaveTheDateSlide() {
   return (
     <section
       ref={ref}
-      className="relative h-svh w-full overflow-hidden bg-[#e9ecdd]"
+      className="relative w-full overflow-hidden bg-[#e9ecdd]"
+      style={{ aspectRatio: "1080 / 1920" }}
       aria-label="Save the date"
     >
       <video
