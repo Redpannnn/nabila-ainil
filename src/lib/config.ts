@@ -25,7 +25,7 @@ export const ASSET = {
     "https://undanganlink.id/assets/our-wedding/preset-3/images/bg-mempelai.png",
   /** Lagu latar (auto play saat slide 2 dibuka) */
   music:
-    "public/music/tiaraandini.mp3",
+    "/music/tiaraanidini.mp3",
 };
 
 export const GALLERY_PHOTOS = Array.from(
